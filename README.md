@@ -1,5 +1,8 @@
 # Steam Game Screening Toolkit
 
+[![CI](https://github.com/Zek-927/steam-game-screening/actions/workflows/ci.yml/badge.svg)](https://github.com/Zek-927/steam-game-screening/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 把「人肉翻 Steam 新游榜、逐个看商店页做初筛」做成一条可复跑的流水线：**抓商店页 → 规则判定 → 人工只复核边界项 → 结果回写表格**。
 
 面向的场景很具体：游戏发行/投资/自研团队每周要扫几百款 Steam 新游，判断「这款值不值得做深度评估」。纯人工看一款约 2 分钟，500 款就是一整天；全交给模型又会把判断标准漂移掉。这个工具把「标准」显式写成规则，把模型留在边界判断上。
