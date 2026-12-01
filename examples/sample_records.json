@@ -1,0 +1,42 @@
+[
+  {
+    "record_id": "demo-01",
+    "产品名": "Stardew Valley",
+    "商店页链接": "https://store.steampowered.com/app/413150/"
+  },
+  {
+    "record_id": "demo-02",
+    "产品名": "RimWorld",
+    "商店页链接": "https://store.steampowered.com/app/294100/"
+  },
+  {
+    "record_id": "demo-03",
+    "产品名": "Dead Cells",
+    "商店页链接": "https://store.steampowered.com/app/588650/"
+  },
+  {
+    "record_id": "demo-04",
+    "产品名": "Slay the Spire",
+    "商店页链接": "https://store.steampowered.com/app/646570/"
+  },
+  {
+    "record_id": "demo-05",
+    "产品名": "Hades",
+    "商店页链接": "https://store.steampowered.com/app/1145360/"
+  },
+  {
+    "record_id": "demo-06",
+    "产品名": "Vampire Survivors",
+    "商店页链接": "https://store.steampowered.com/app/1794680/"
+  },
+  {
+    "record_id": "demo-07",
+    "产品名": "Factorio",
+    "商店页链接": "https://store.steampowered.com/app/427520/"
+  },
+  {
+    "record_id": "demo-08",
+    "产品名": "Rain World",
+    "商店页链接": "https://store.steampowered.com/app/312520/"
+  }
+]

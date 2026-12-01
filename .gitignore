@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+pages.jsonl
+screened.json
+pending.txt
+wb/
+*.xlsx
+!examples/*.xlsx
+.DS_Store
