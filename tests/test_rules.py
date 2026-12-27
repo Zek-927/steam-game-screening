@@ -51,13 +51,53 @@ CASES = [
     ("恐怖题材出局",
      ["Horror", "Survival Horror", "Roguelite"],
      "不通过", "恐怖类"),
+    # ===== 2026-12-27 标黄样本校准新增规则 =====
+    ("自走棋是新增目标品类",
+     ["Auto Battler", "Auto Chess", "Strategy", "Casual"],
+     "通过", "自走棋"),
+    ("战棋是新增目标品类",
+     ["Turn-Based Tactics", "Tactics", "Strategy", "Fantasy", "Multiplayer"],
+     "通过", "战棋"),
+    ("描述里的中文玩法词可补 Steam 标签",
+     ["Strategy", "Casual"],
+     "通过", "自走棋",
+     "这是一款自走棋 + 模拟经营游戏，支持背包管理"),
+    ("类幸存者叠加塔防组合时放行",
+     ["Bullet Heaven", "Tower Defense", "Roguelite", "Strategy"],
+     "通过", "塔防"),
+    ("纯动作音游按组合玩法放行，纯音游仍规避",
+     ["Rhythm", "Hack and Slash", "Action", "Spectacle Fighter"],
+     "通过", "ARPG"),
+    ("纯音游仍判规避",
+     ["Rhythm", "Music", "Casual"],
+     "不通过", "音游"),
+    ("肉鸽 + 解谜组合不按纯解谜否决",
+     ["Puzzle", "Roguelike Deckbuilder", "Roguelite", "Deckbuilding"],
+     "通过", "肉鸽"),
+    ("纯解谜仍是炮灰",
+     ["Puzzle", "Adventure", "Point & Click"],
+     "不通过", "非目标品类"),
+    ("强经营玩法可豁免恋爱/叙事标签",
+     ["Management", "City Builder", "Colony Sim", "Dating Sim"],
+     "通过", "模拟经营"),
+    ("搜打撤 + 肉鸽组合不按纯射击否决",
+     ["Extraction Shooter", "Roguelite", "Action Roguelike", "Singleplayer"],
+     "通过", "肉鸽"),
+    ("医疗模拟带双经营核心不按小众垂类误杀",
+     ["Medical Sim", "Management", "Tycoon", "Simulation"],
+     "通过", "模拟经营"),
 ]
 
 
 def main():
     failed = 0
-    for desc, tags, want_verdict, want_cat in CASES:
-        got = judge(tags)
+    for case in CASES:
+        if len(case) == 5:
+            desc, tags, want_verdict, want_cat, game_desc = case
+        else:
+            desc, tags, want_verdict, want_cat = case
+            game_desc = ""
+        got = judge(tags, desc=game_desc)
         ok = got["verdict"] == want_verdict and (
             want_cat in ("-", got.get("category")) or want_cat.startswith(got.get("category") or ""))
         if not ok:
