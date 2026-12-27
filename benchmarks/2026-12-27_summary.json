@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-27",
+  "environment": {
+    "os": "Windows",
+    "python": "3.13.16",
+    "workers": 6,
+    "network": "local machine, direct to store.steampowered.com"
+  },
+  "sample": "Steam store search Released_DESC (category1=998, games only), top 200 by release date fetched on 2026-12-27, split into two 100-game batches",
+  "batches": [
+    {
+      "name": "batch1",
+      "records": 100,
+      "fetched": 100,
+      "fetch_errors": 0,
+      "missing_name": 0,
+      "missing_tags": 0,
+      "fetch_seconds": 6.55,
+      "classify_seconds": 0.092,
+      "build_xlsx_seconds": 0.696,
+      "verdicts": {
+        "通过": 22,
+        "不通过": 68,
+        "待定": 10
+      },
+      "pass_rate": 0.22,
+      "pending_rate": 0.1
+    },
+    {
+      "name": "batch2",
+      "records": 100,
+      "fetched": 100,
+      "fetch_errors": 0,
+      "missing_name": 0,
+      "missing_tags": 0,
+      "fetch_seconds": 6.77,
+      "classify_seconds": 0.092,
+      "build_xlsx_seconds": null,
+      "verdicts": {
+        "通过": 11,
+        "不通过": 81,
+        "待定": 8
+      },
+      "pass_rate": 0.11,
+      "pending_rate": 0.08
+    }
+  ],
+  "total": {
+    "records": 200,
+    "verdicts": {
+      "通过": 33,
+      "不通过": 149,
+      "待定": 18
+    },
+    "pass_rate": 0.165,
+    "pending_rate": 0.09,
+    "manual_review_estimate_per_100_minutes": [
+      16,
+      20
+    ],
+    "assumption": "2 minutes per pending item (conservative manual screening time)"
+  }
+}
