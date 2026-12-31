@@ -18,12 +18,41 @@ overrides: 人工复核结论 {"产品名": {"verdict":"通过","category":"肉�
 3. 模拟经营不再强制要求 simulation 标签，保留经营核心证据校验；
 4. 评分加入「复合玩法」加分（塔防/经营/背包 + 另一条玩法轴），自走棋/RPG/战棋补 1 分；
 5. 描述/表内文字可识别中文「肉鸽、自走棋、背包构筑、搜打撤」等信号。
+
+2026-12-31 追加「玩家接受度闸门」与标签鲁棒性修复（保留 12-27 标黄校准的目标品类与豁免口径）：
+1. 内置中文标签归一（normalize_tags.norm），即使直接喂入中文商店页标签也不会漏判；
+2. 新增 1.5 玩家接受度闸门：卖相原型化（code-art/no sprites）、已发售好评率 <60%（≥10 评测）、
+   终端/命令行/ASCII 界面、正文 local multiplayer 兜底、第一人称硬核循环（无射击/塔防豁免）、
+   文字/打字/gamebook、桌游棋盘（无塔防/卡牌/自走棋豁免）、choices matter 内容向、precision platformer、
+   街机冲高分/排行榜小品——防止关键规避标签排在第 6–13 位被截断或漏抓时漏放；
+3. LOWBARRIER 移除 minimalist / arcade（极简是画风不等于低门槛，街机标签在人工复筛中通过率极低）；
+4. overrides 支持 产品名 / appid / record_id 三种键并打印未命中的 missing 键，支持配合截图复核工具使用。
+
+注意：本仓库标准仍将 战棋（turn-based tactics / strategy rpg）与 自走棋 视为目标品类，
+且保留 Colony Sim + RTS 的城建豁免，因此未移植其它规则表里的「战棋否决」「环世界殖民否决」。
+
+用法补充（截图复核）：
+    python scripts/build_review_sheets.py --screened screened.json --pages pages.jsonl \
+        --out-dir review_sheets --mode both
+    # 逐张查看 sheet_*.jpg 后写 overrides.json（键可用 产品名 或 appid），重跑 classify.py --overrides
 """
 import argparse
 import collections
 import html as htmlmod
 import json
 import re
+
+try:
+    from normalize_tags import norm as _norm_tag
+except ImportError:  # 允许通过 importlib 直接加载本文件时也能找到同目录的 normalize_tags.py
+    import importlib.util as _ilu
+    import os as _os
+    _spec = _ilu.spec_from_file_location(
+        "normalize_tags",
+        _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "normalize_tags.py"))
+    _nt = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_nt)
+    _norm_tag = _nt.norm
 
 # ============ 目标品类（找什么） ============
 CORE = {
@@ -115,8 +144,9 @@ NICHE = {"vr", "utilities", "design & illustration", "education",
          "chess"}
 HARDCORE = {"difficult", "hardcore", "souls-like", "perma death", "grand strategy",
             "4x", "wargame", "real time tactics", "military"}
+# minimalist / arcade 移出低门槛加分（2026-12-31）：极简只是画风常对应硬核抽象玩法，街机标签人工复筛通过率低
 LOWBARRIER = {"casual", "relaxing", "cozy", "cute", "colorful", "family friendly",
-              "funny", "wholesome", "cartoony", "stylized", "arcade", "minimalist",
+              "funny", "wholesome", "cartoony", "stylized",
               "auto battler", "auto chess"}
 LONGTERM = {"incremental", "idler", "replay value", "procedural generation", "loot",
             "crafting", "character customization", "multiple endings", "sandbox",
@@ -175,7 +205,8 @@ def enrich_tags(tags, blob):
 
 
 def classify(r, p):
-    base_tags = {t.lower() for t in (p.get("tags") or [])}
+    # 先归一中文标签再小写，保证中文页抓取或离线 HTML 直接解析时规则不漂移
+    base_tags = {_norm_tag(str(t)).lower().strip() for t in (p.get("tags") or []) if t and str(t).strip()}
     blob = htmlmod.unescape(" ".join([
         p.get("name") or "",
         p.get("desc") or "",
@@ -243,6 +274,105 @@ def classify(r, p):
         return no("重口题材", f"题材重口/擦边（{','.join(sorted(tags & GORE))}）")
     if tags & HORROR:
         return no("恐怖类", f"恐怖品类（{','.join(sorted(tags & HORROR))}），非目标受众")
+
+    # 1.5) 玩家接受度闸门（2026-12-31 新增：基于 291 条人工复筛标注校准，保留 62/62 真通过 TP）
+    # 用 base_tags（原始 Steam 标签归一后）做豁免判定，避免 enrich_tags 从正文补的标签造成“自我豁免”；
+    # about 正文只用于这里的特定短语匹配，不并入 blob，避免冲掉原有 sim/shooter 等组合判断。
+    desc = htmlmod.unescape(p.get("desc") or "")
+    name = p.get("name") or r.get("产品名") or ""
+    about = htmlmod.unescape(p.get("about") or "")
+    text = (desc + "\n" + about).lower()
+    term_text = name.lower() + "\n" + text
+    try:
+        rc = int(p.get("review_count") or 0)
+    except (TypeError, ValueError):
+        rc = 0
+    pct = p.get("positive_pct")
+    rd = (p.get("release_date") or "").lower()
+    released = bool(p.get("released")) if "released" in p else (
+        bool(re.search(r"\b\d{1,2},\s*\d{4}\b|\d{4}-\d{2}-\d{2}", rd))
+        and "coming" not in rd and "即将" not in rd)
+
+    # ① 原型/程序员美术自述（Cyclomachy 复盘：无精灵图、纯代码几何画面）
+    if re.search(r"\bno sprites\b|\bno sprite sheets\b|\bcode-art\b|no hand[- ]painted|"
+                 r"only geometry|rendered in code|\bprogrammer art\b|\bplaceholder art\b", text):
+        return no("卖相原型化",
+                  "官方明示无精灵/手绘美术资产、纯代码几何画面（no sprites/code-art 等），"
+                  "玩家第一眼易判为半成品原型，吸量与角色付费载体双弱")
+    if ("minimalist" in base_tags and re.search(r"geometr|abstract|circles|shapes", text)
+            and re.search(r"one life per run|one life\b|pure test of skill", text)):
+        return no("抽象极简+硬核挑战",
+                  "抽象几何画面叠加纯技术一命挑战（one life per run/test of skill），大众吸量天花板极低")
+
+    # ② 口碑红线：仅对已正式发售且 Steam 已显示好评率（≥10 评测）生效；0 评测/未发售不判死
+    if released and rc >= 10 and pct is not None and pct < 60:
+        return no("玩家口碑不达标",
+                  f"已正式发售，{rc} 条评测好评率仅 {pct}%（低于 60%，多半差评），玩家口碑已验证不接受")
+
+    # ③ 第一人称硬核循环（无 FPS/射击、塔防、卡牌构筑、自走棋豁免）
+    if "first-person" in base_tags and not (base_tags & {
+            "fps", "shooter", "tower defense", "card battler", "deckbuilder",
+            "deckbuilding", "roguelike deckbuilder", "auto battler",
+            "looter shooter", "extraction shooter"}):
+        return no("第一人称硬核循环",
+                  "第一人称视角叠加非射击/非塔防循环，操作门槛高、受众窄，移动端转化难")
+
+    # ④ 文字/打字/gamebook（对应复筛原话“打字游戏”；塔防/自走棋组合豁免）
+    if ((base_tags & {"word game", "typing", "gamebook"}) and not (base_tags & {"tower defense", "auto battler"})) \
+            or (re.search(r"\bgamebook\b|\btyping game\b", text) and "tower defense" not in base_tags):
+        return no("文字/打字/游戏书",
+                  "文字游戏、打字交互或 gamebook 阅读选择为主，非目标大众循环")
+
+    # ⑤ 终端/命令行/ASCII 字符界面（Command Line Tower Defense 复盘，防 retro/typing 尾部标签漏抓）
+    # 不单独用 terminal 单词（rail terminal 火车站 / damaged Terminal 机器会误伤），也不一刀切 programming 标签
+    if re.search(r"\bcommand[- ]line\b|\bterminal[- ]based\b|"
+                 r"\bterminal (?:interface|screen|ui|aesthetic|tower defense|game|roguelike)\b|"
+                 r"\bascii (?:art|graphics|style|game|tower|roguelike|interface)\b", term_text):
+        return no("终端/命令行界面",
+                  "核心画面或交互为终端命令行/ASCII 字符界面（command-line/terminal/ascii），"
+                  "极客梗玩法且角色与单位只剩字符符号，视觉付费载体缺失、移动端操作不成立")
+
+    # ⑥ 正文自述本地同屏多人兜底（POPAPOM 复盘：About 写 Local multiplayer 但 local co-op 标签漏抓/未映射）
+    if re.search(r"\blocal multiplayer\b|\blocal[- ]co[- ]?op\b", text) and not (base_tags & {
+            "tower defense", "auto battler", "card battler", "deckbuilder",
+            "deckbuilding", "roguelike deckbuilder"}):
+        return no("本地同屏多人玩法",
+                  "官方正文自述 local multiplayer / local co-op 本地同屏玩法为主（即使标签漏抓也拦截），"
+                  "核心乐趣绑定线下同屏场景，非单人线上长线循环")
+
+    # ⑦ 桌游棋盘（tabletop/board game 无塔防/自走棋/卡牌构筑豁免）——对应复筛原话“桌游”
+    if (base_tags & {"tabletop", "board game"}) and not (base_tags & {
+            "tower defense", "auto battler", "card battler", "deckbuilder",
+            "deckbuilding", "roguelike deckbuilder"}):
+        return no("桌游棋盘",
+                  f"桌游/实体棋盘规则移植（{','.join(sorted(base_tags & {'tabletop', 'board game'}))}），"
+                  "无塔防/卡牌构筑/自走棋商业循环支撑")
+
+    # ⑧ 内容向选择分支（choices matter 且无战斗/构筑/战棋/经营核心）——对应复筛原话“内容向”
+    if "choices matter" in base_tags and not (base_tags & {
+            "combat", "turn-based combat", "tower defense", "card battler", "deckbuilder",
+            "deckbuilding", "roguelike deckbuilder", "action rpg", "hack and slash",
+            "auto battler", "shooter", "looter shooter", "turn-based tactics",
+            "strategy rpg", "tactical rpg", "management", "city builder", "colony sim", "tycoon"}):
+        return no("内容向/分支叙事",
+                  "以 choices matter 剧情分支选择为主、无战斗或构筑主循环，内容向产品非目标")
+
+    # ⑨ 精确平台跳跃（precision platformer，无塔防/卡牌构筑豁免）
+    if "precision platformer" in base_tags and not (base_tags & {
+            "tower defense", "card battler", "deckbuilder", "deckbuilding", "roguelike deckbuilder"}):
+        return no("硬核平台跳跃",
+                  "precision platformer 精确平台跳跃，高操作硬核小众，不适合大众长线")
+
+    # ⑩ 纯冲分/街机冲榜小品（POPAPOM 的 Online leaderboards + Arcade 组合；291 标注 0 人工通过误伤）
+    if (re.search(r"reach (extremely |insane )*high scores?|score insane amounts of points|"
+                  r"depth is the score|chase (the )?high scores?", desc.lower()) and not (base_tags & {
+                      "creature collector", "loot", "rpg", "action rpg", "character customization",
+                      "city builder", "base building"})) or (
+            "arcade" in base_tags and re.search(
+                r"\bleaderboards?\b|\bhigh scores?\b|\bthree lives\b|\bextra lives\b|\blose a life\b", text)):
+        return no("玩法体量过小/纯冲分",
+                  "核心循环主打街机冲高分/排行榜/命数挑战（arcade + leaderboards/high score/lives），"
+                  "缺乏角色收集与长线养成承载，只适合做小品独游")
 
     # 2) 规避品类（只有「纯规避」才判死；带目标玩法的组合玩法放行）
     survivor_like = ("bullet heaven" in tags) or (
@@ -481,15 +611,24 @@ def main():
     overrides = json.load(open(args.overrides, encoding="utf-8")) if args.overrides else {}
 
     rows = []
+    used_ov = set()
     for r in records:
         aid = appid_of(r)
         p = pages.get(aid, {})
         d = classify(r, p)
-        ov = overrides.get(r.get("产品名"))
+        # overrides 支持 产品名 / appid / record_id 三种键；找到后记录 used_ov 以便提示未命中键
+        ov, ov_key = None, None
+        for k in (r.get("产品名"), aid, r.get("record_id")):
+            if k and k in overrides:
+                ov, ov_key = overrides[k], k
+                used_ov.add(k)
+                break
         if ov:
-            d = {"verdict": ov.get("verdict", d["verdict"]),
-                 "category": ov.get("category", d.get("category", "-")),
-                 "reason": ov.get("reason", d["reason"]), "manual": True}
+            verdict = ov.get("verdict", d["verdict"])
+            d = {"verdict": verdict,
+                 "category": ov.get("category", d.get("category", "-") if verdict == "通过" else "-"),
+                 "reason": ov.get("reason", d["reason"]), "manual": True,
+                 "score": ov.get("score", d.get("score"))}
         rows.append({
             "record_id": r.get("record_id"), "产品名": r.get("产品名"),
             "appid": aid, "日期": (r.get("日期") or "")[:10],
@@ -497,13 +636,19 @@ def main():
             "简介": (p.get("desc") or "")[:200],
             "评价": f"{p.get('review_label') or '-'} {p.get('review_count') or 0}",
             "评测数": p.get("review_count") or 0,
+            "好评率": p.get("positive_pct"),
             "发售": p.get("release_date"), "价格": p.get("price"),
             "EA": p.get("early_access"),
             "初筛": d["verdict"], "品类": d.get("category") or "-",
             "理由": d["reason"], "分": d.get("score"),
             "人工校准": bool(d.get("manual")),
+            "对标游戏": r.get("对标游戏") or "",
             "市场信号": r.get("一句话市场信号") or "",
         })
+
+    missing_ov = [k for k in overrides if k not in used_ov]
+    if missing_ov:
+        print(f"提示：{len(missing_ov)} 个 override 键未匹配到记录（missing）: {missing_ov[:20]}", flush=True)
 
     json.dump(rows, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=0)
     c = collections.Counter(r["初筛"] for r in rows)
